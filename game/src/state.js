@@ -2,30 +2,31 @@
 // one job: what a run looks like, and how days and seasons advance.
 
 import {
-  BED_COLS, BED_ROWS, BED_W, BED_H, BED_GAP_X, BED_GAP_Y, GARDEN_X, GARDEN_Y,
   CAN_CAPACITY, CROP_ORDER, DAYS_PER_SEASON, DAY_SECONDS, SEASONS, START_COINS, START_LIVES,
 } from './config.js';
+import { L } from './layout.js';
 import { makeRng } from './rng.js';
 
 // Bed positions are fixed so the mouse, the pests and the renderer all
-// agree on where a bed is.
+// agree on where a bed is. The grid comes from the active layout:
+// 3x2 on desktop, 2x3 on a phone-shaped screen.
 export function bedRect(index) {
-  const col = index % BED_COLS;
-  const row = Math.floor(index / BED_COLS);
+  const col = index % L.cols;
+  const row = Math.floor(index / L.cols);
   return {
-    x: GARDEN_X + col * (BED_W + BED_GAP_X),
-    y: GARDEN_Y + row * (BED_H + BED_GAP_Y),
-    w: BED_W,
-    h: BED_H,
-    cx: GARDEN_X + col * (BED_W + BED_GAP_X) + BED_W / 2,
-    cy: GARDEN_Y + row * (BED_H + BED_GAP_Y) + BED_H / 2,
+    x: L.gardenX + col * (L.bedW + L.gapX),
+    y: L.gardenY + row * (L.bedH + L.gapY),
+    w: L.bedW,
+    h: L.bedH,
+    cx: L.gardenX + col * (L.bedW + L.gapX) + L.bedW / 2,
+    cy: L.gardenY + row * (L.bedH + L.gapY) + L.bedH / 2,
   };
 }
 
 export function newGame(seed) {
   const rng = makeRng(seed);
   const beds = [];
-  for (let i = 0; i < BED_COLS * BED_ROWS; i++) {
+  for (let i = 0; i < L.cols * L.rows; i++) {
     beds.push({ crop: null, stage: 0, growth: 0, water: 0, flash: 0, shake: 0 });
   }
   return {

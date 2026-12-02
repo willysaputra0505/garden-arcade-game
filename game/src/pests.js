@@ -2,6 +2,7 @@
 // One file, one job: the threat that makes the garden an arcade game.
 
 import { PESTS, PEST_ORDER, maxPestsAlive, spawnIntervalSeconds } from './config.js';
+import { L } from './layout.js';
 import { range } from './rng.js';
 import { addScore, bedRect, bumpCombo, showMessage } from './state.js';
 import { sfx } from './audio.js';
@@ -23,7 +24,7 @@ export function tickPests(state, dt) {
     if (target < 0) {
       // No crop anywhere: the pest wanders off the far edge and leaves.
       pest.x += pest.dir * pest.speed * 0.4 * dt;
-      if (pest.x < -60 || pest.x > 1340) state.pests.splice(i, 1);
+      if (pest.x < -60 || pest.x > L.viewW + 60) state.pests.splice(i, 1);
       continue;
     }
     const bed = bedRect(target);
@@ -49,8 +50,8 @@ function spawnPest(state) {
   const fromLeft = state.rng() < 0.5;
   state.pests.push({
     kind,
-    x: fromLeft ? -30 : 1310,
-    y: range(state.rng, 150, 560),
+    x: fromLeft ? -30 : L.viewW + 30,
+    y: range(state.rng, L.gardenY + 20, L.gardenY + L.rows * (L.bedH + L.gapY)),
     dir: fromLeft ? 1 : -1,
     speed: def.speed * (1 + day * 0.04),
     hp: def.hp,

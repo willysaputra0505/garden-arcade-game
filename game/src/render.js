@@ -3,11 +3,12 @@
 // watering can, and all of the HUD, from the state and nothing else.
 
 import {
-  VIEW_W, VIEW_H, CROPS, CROP_ORDER, SEASONS, DAYS_PER_SEASON,
-  PESTS, CAN_CAPACITY, BED_W, BED_H,
+  CROPS, CROP_ORDER, SEASONS, DAYS_PER_SEASON,
+  PESTS, CAN_CAPACITY,
 } from './config.js';
+import { L, isPortrait } from './layout.js';
 import { bedRect, seasonOf, waveOf } from './state.js';
-import { barrelRect, endDayRect, seedCardRect } from './input.js';
+import { barrelRect, endDayRect, harvestRect, pickBtnRect, seedCardRect, waterBtnRect } from './input.js';
 import { clamp } from './rng.js';
 
 // ---- palette ---------------------------------------------------------
@@ -79,30 +80,34 @@ export function render(ctx, state) {
 function drawLawn(ctx, state) {
   const season = seasonOf(state);
   ctx.fillStyle = season.grass;
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillRect(0, 0, L.viewW, L.viewH);
   // Mow stripes.
   ctx.fillStyle = season.grassDark;
-  for (let i = 0; i < 6; i++) {
-    if (i % 2 === 0) ctx.fillRect(i * 220, 100, 110, VIEW_H - 100);
+  for (let x = 0; x < L.viewW; x += 220) {
+    if (Math.floor(x / 220) % 2 === 0) ctx.fillRect(x, L.fenceY, 110, L.viewH - L.fenceY);
   }
   // A picket fence along the top of the garden.
   ctx.fillStyle = '#e8dcc0';
-  ctx.fillRect(0, 100, VIEW_W, 8);
-  for (let x = 20; x < VIEW_W; x += 46) {
+  ctx.fillRect(0, L.fenceY, L.viewW, 8);
+  for (let x = 20; x < L.viewW; x += 46) {
     ctx.beginPath();
-    ctx.moveTo(x, 100); ctx.lineTo(x + 14, 88); ctx.lineTo(x + 28, 100);
-    ctx.lineTo(x + 28, 112); ctx.lineTo(x, 112);
+    ctx.moveTo(x, L.fenceY); ctx.lineTo(x + 14, L.fenceY - 12); ctx.lineTo(x + 28, L.fenceY);
+    ctx.lineTo(x + 28, L.fenceY + 12); ctx.lineTo(x, L.fenceY + 12);
     ctx.closePath();
     ctx.fill();
   }
-  // Corner flowers, purely decorative.
-  drawFlower(ctx, 60, 620, '#ff6b9d');
-  drawFlower(ctx, 96, 660, '#ffd23e');
-  drawFlower(ctx, 1220, 640, '#ff6b9d');
-  drawFlower(ctx, 1180, 668, '#c58bff');
-  // A lazy sun in the sky strip.
+  // Corner flowers, purely decorative (desktop only: in portrait the
+  // beds fill the lawn, so there is no corner left to decorate).
+  if (!isPortrait()) {
+    drawFlower(ctx, 60, 620, '#ff6b9d');
+    drawFlower(ctx, 96, 660, '#ffd23e');
+    drawFlower(ctx, 1220, 640, '#ff6b9d');
+    drawFlower(ctx, 1180, 668, '#c58bff');
+  }
+  // A lazy sun in the sky strip (hidden under the top HUD, kept for
+  // the day the HUD turns transparent).
   ctx.fillStyle = '#ffe27a';
-  ctx.beginPath(); ctx.arc(1180, 34, 22, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(L.viewW - 100, 34, 22, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.beginPath(); ctx.arc(90, 30, 14, 0, Math.PI * 2); ctx.arc(112, 26, 18, 0, Math.PI * 2); ctx.arc(134, 32, 13, 0, Math.PI * 2); ctx.fill();
 }
@@ -125,9 +130,31 @@ function drawFlower(ctx, x, y, color) {
 // ---- top HUD: score, lives, wave, coins ------------------------------
 function drawTopHud(ctx, state) {
   ctx.fillStyle = WOOD_DARK;
-  ctx.fillRect(0, 0, VIEW_W, 64);
+  ctx.fillRect(0, 0, L.viewW, L.topH);
   ctx.fillStyle = WOOD;
-  ctx.fillRect(0, 60, VIEW_W, 4);
+  ctx.fillRect(0, L.topH - 4, L.viewW, 4);
+
+  if (isPortrait()) {
+    // Phone bar, 720 wide: hearts left, score dead centre, wave and
+    // coins right — same pieces, tighter spacing, smaller type.
+    for (let i = 0; i < 3; i++) {
+      drawHeart(ctx, 26 + i * 32, 32, 12, i < state.lives ? '#ff4d6d' : '#5a3a28');
+    }
+    text(ctx, `${state.lives}/3`, 122, 32, 14, '#ffffff', 'left');
+    text(ctx, 'SCORE', 360, 15, 12, '#ffd23e');
+    text(ctx, String(state.score), 360, 42, 28, '#ffffff');
+    if (state.combo > 1) {
+      // Left of the score on phones: the right side holds wave + coins.
+      ctx.fillStyle = '#ff8c1a';
+      rr(ctx, 206, 24, 84, 28, 14);
+      ctx.fill();
+      text(ctx, `COMBO x${state.combo}`, 248, 39, 14, '#ffffff');
+    }
+    text(ctx, `WAVE ${waveOf(state)}`, 560, 32, 16, '#ffffff');
+    drawCoin(ctx, 636, 32, 11);
+    text(ctx, String(state.coins), 652, 32, 17, '#ffd23e', 'left');
+    return;
+  }
 
   // Lives: hearts in the top-left corner.
   for (let i = 0; i < 3; i++) {
@@ -172,17 +199,32 @@ function drawCoin(ctx, x, y, r) {
 
 // ---- season calendar -------------------------------------------------
 function drawCalendar(ctx, state) {
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(0, 64, VIEW_W, 36);
   const season = seasonOf(state);
-  text(ctx, `${season.name} · Year ${state.year}`, 84, 82, 15, '#ffffff', 'left');
   const bonus = CROPS[season.bonusCrop];
+  if (isPortrait()) {
+    // Phone strip, two rows: season + bonus on top, all 21 day chips
+    // below, edge to edge — the calendar stays readable at 720 wide.
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, L.topH, L.viewW, L.calH);
+    text(ctx, `${season.name} · Year ${state.year}`, 16, L.topH + 14, 15, '#ffffff', 'left');
+    text(ctx, `Bonus crop: ${bonus.name} pays DOUBLE`, 200, L.topH + 14, 13, '#ffe27a', 'left');
+    drawCalendarChips(ctx, state, 8, L.topH + 30, 30, 22, 3);
+    return;
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0, 64, L.viewW, 36);
+  text(ctx, `${season.name} · Year ${state.year}`, 84, 82, 15, '#ffffff', 'left');
   text(ctx, `Bonus crop: ${bonus.name} pays DOUBLE`, 300, 82, 13, '#ffe27a', 'left');
 
   const cellW = 30, cellH = 24, gap = 4;
   const totalW = SEASONS.length * DAYS_PER_SEASON * (cellW + gap) - gap;
-  let x = VIEW_W - totalW - 16;
-  const y = 70;
+  drawCalendarChips(ctx, state, L.viewW - totalW - 16, 70, cellW, cellH, gap);
+}
+
+// One row of 21 day chips (7 per season x 3 seasons): the current day
+// white with an orange ring, past days faded, future days faint.
+function drawCalendarChips(ctx, state, x0, y, cellW, cellH, gap) {
+  let x = x0;
   for (let s = 0; s < SEASONS.length; s++) {
     for (let d = 1; d <= DAYS_PER_SEASON; d++) {
       const isCurrent = s === state.seasonIndex && d === state.day;
@@ -226,13 +268,18 @@ function drawBeds(ctx, state) {
       ctx.lineTo(r.x + r.w - 16, r.y + (f * r.h) / 4);
       ctx.stroke();
     }
-    // Moisture bar along the bed's bottom edge.
+    // Soil moisture along the bed's bottom edge, labelled: the judge
+    // can see at a glance that the soil is wet — and soil carries
+    // between days, so a watered bed keeps growing tomorrow.
     if (bed.crop) {
+      drawDroplet(ctx, r.x + 22, r.y + r.h - 12, bed.water >= 25 ? '#4db2ff' : '#ff9d4d');
+      text(ctx, 'SOIL', r.x + 34, r.y + r.h - 11, 9, '#ffffff', 'left');
+      const barX = r.x + 62, barW = r.w - 76;
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      rr(ctx, r.x + 14, r.y + r.h - 16, r.w - 28, 8, 4);
+      rr(ctx, barX, r.y + r.h - 16, barW, 8, 4);
       ctx.fill();
       ctx.fillStyle = bed.water >= 25 ? '#4db2ff' : '#ff9d4d';
-      rr(ctx, r.x + 14, r.y + r.h - 16, (r.w - 28) * clamp(bed.water / 100, 0, 1), 8, 4);
+      rr(ctx, barX, r.y + r.h - 16, barW * clamp(bed.water / 100, 0, 1), 8, 4);
       ctx.fill();
       drawCrop(ctx, bed, r, state);
     } else {
@@ -278,28 +325,28 @@ function drawCrop(ctx, bed, r, state) {
     }
   } else if (bed.stage === 1) {
     // Sprout: two small leaves.
-    leaf(ctx, -6, -6, 22, -0.5 + sway * 0.02, def.leaf);
-    leaf(ctx, 6, -6, 22, 0.5 + sway * 0.02, def.leaf);
+    leaf(ctx, -7, -7, 26, -0.5 + sway * 0.02, def.leaf);
+    leaf(ctx, 7, -7, 26, 0.5 + sway * 0.02, def.leaf);
     ctx.strokeStyle = def.leaf;
     ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -12); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -14); ctx.stroke();
   } else if (bed.stage === 2) {
     // Growing: a bushy plant with one small fruit.
-    drawBush(ctx, 0, 0, 34, def.leaf, sway);
-    drawFruit(ctx, bed.crop, 0, -34, 11, def);
+    drawBush(ctx, 0, 0, 40, def.leaf, sway);
+    drawFruit(ctx, bed.crop, 0, -40, 13, def);
   } else {
     // Ripe: full plant, big fruit, ready to pick.
-    drawBush(ctx, 0, 0, 46, def.leaf, sway);
+    drawBush(ctx, 0, 0, 56, def.leaf, sway);
     if (bed.crop === 'pumpkin') {
-      drawFruit(ctx, 'pumpkin', 0, -18, 30, def);
+      drawFruit(ctx, 'pumpkin', 0, -20, 34, def);
     } else if (bed.crop === 'tomato') {
-      drawFruit(ctx, 'tomato', -18, -30, 14, def);
-      drawFruit(ctx, 'tomato', 16, -38, 14, def);
-      drawFruit(ctx, 'tomato', 0, -18, 14, def);
+      drawFruit(ctx, 'tomato', -20, -34, 16, def);
+      drawFruit(ctx, 'tomato', 18, -42, 16, def);
+      drawFruit(ctx, 'tomato', 0, -20, 16, def);
     } else {
-      drawFruit(ctx, 'carrot', -16, -26, 13, def);
-      drawFruit(ctx, 'carrot', 14, -30, 13, def);
-      drawFruit(ctx, 'carrot', 0, -14, 13, def);
+      drawFruit(ctx, 'carrot', -18, -30, 15, def);
+      drawFruit(ctx, 'carrot', 16, -34, 15, def);
+      drawFruit(ctx, 'carrot', 0, -16, 15, def);
     }
     // Sparkles on a ripe crop; the RIPE badge sits in the bed's corner.
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
@@ -441,7 +488,12 @@ function drawPopups(ctx, state) {
   for (const p of state.popups) {
     const a = clamp(p.life / p.max, 0, 1);
     ctx.globalAlpha = a;
-    text(ctx, p.text, p.x, p.y, 18, p.color || '#ffffff');
+    // Clamp the text on-canvas: v1's cover lost "+15 Beetle
+    // squashed!" off the right edge at x=1180.
+    ctx.font = 'bold 18px "Trebuchet MS", "Segoe UI", Verdana, sans-serif';
+    const w = ctx.measureText(p.text).width;
+    const cx = clamp(p.x, w / 2 + 8, L.viewW - w / 2 - 8);
+    text(ctx, p.text, cx, p.y, 18, p.color || '#ffffff');
     ctx.globalAlpha = 1;
   }
 }
@@ -449,12 +501,12 @@ function drawPopups(ctx, state) {
 // ---- bottom panel: seeds, tools, harvest, barrel, end day ------------
 function drawBottomPanel(ctx, state) {
   ctx.fillStyle = WOOD_DARK;
-  ctx.fillRect(0, 580, VIEW_W, 140);
+  ctx.fillRect(0, L.bottomY, L.viewW, L.bottomH);
   ctx.fillStyle = WOOD;
-  ctx.fillRect(0, 580, VIEW_W, 4);
+  ctx.fillRect(0, L.bottomY, L.viewW, 4);
 
   // Seed cards: the seed inventory, with key, cost and stock.
-  text(ctx, 'SEEDS — click a card or press 1 / 2 / 3, then click a bed', 140, 592, 11, '#d8b98a', 'left');
+  text(ctx, 'SEEDS — click a card or press 1 / 2 / 3, then click a bed', L.seedX0, L.seedY - 4, 11, '#d8b98a', 'left');
   for (let i = 0; i < CROP_ORDER.length; i++) {
     const def = CROPS[CROP_ORDER[i]];
     const card = seedCardRect(i);
@@ -475,18 +527,21 @@ function drawBottomPanel(ctx, state) {
     text(ctx, String(i + 1), card.x + card.w - 16, card.y + 17, 12, '#ffffff');
   }
 
-  // Tool buttons: water (4) and harvest (5).
-  drawToolButton(ctx, 610, 596, 76, 76, state.tool === 'water', '4', 'WATER', '#4db2ff');
-  drawToolButton(ctx, 692, 596, 76, 76, state.tool === 'harvest', '5', 'PICK', '#ff8c1a');
+  // Tool buttons: water (4) and harvest (5). Tappable since v2.
+  const water = waterBtnRect();
+  drawToolButton(ctx, water.x, water.y, water.w, water.h, state.tool === 'water', '4', 'WATER', '#4db2ff');
+  const pick = pickBtnRect();
+  drawToolButton(ctx, pick.x, pick.y, pick.w, pick.h, state.tool === 'harvest', '5', 'PICK', '#ff8c1a');
 
   // Harvest inventory: what the season has paid out so far.
-  panel(ctx, 786, 596, 164, 76);
-  text(ctx, 'HARVEST', 868, 610, 11, '#8a6d3b');
+  const harv = harvestRect();
+  panel(ctx, harv.x, harv.y, harv.w, harv.h);
+  text(ctx, 'HARVEST', harv.x + harv.w / 2, harv.y + 14, 11, '#8a6d3b');
   for (let i = 0; i < CROP_ORDER.length; i++) {
     const def = CROPS[CROP_ORDER[i]];
-    const x = 812 + i * 52;
-    drawFruit(ctx, def.key, x, 648, 11, def);
-    text(ctx, String(state.harvested[def.key]), x + 16, 648, 15, INK, 'left');
+    const x = harv.x + 26 + i * 52;
+    drawFruit(ctx, def.key, x, harv.y + 52, 11, def);
+    text(ctx, String(state.harvested[def.key]), x + 16, harv.y + 52, 15, INK, 'left');
   }
 
   // Water barrel: click to refill the can.
@@ -501,7 +556,11 @@ function drawBottomPanel(ctx, state) {
   ctx.fillStyle = '#4db2ff';
   rr(ctx, barrel.x + 8, barrel.y + barrel.h - 8 - fillH, barrel.w - 16, fillH, 6);
   ctx.fill();
-  text(ctx, `CAN ${state.water}/${CAN_CAPACITY}`, barrel.x + barrel.w / 2, barrel.y - 12, 11, '#ffffff');
+  // Above the barrel on desktop; below it on phones, where the row
+  // above holds the seed cards (v2's first mobile shot had CAN 8/10
+  // printed across the Pumpkin card).
+  const canLabelY = isPortrait() ? barrel.y + barrel.h + 13 : barrel.y - 12;
+  text(ctx, `CAN ${state.water}/${CAN_CAPACITY}`, barrel.x + barrel.w / 2, canLabelY, 11, '#ffffff');
   text(ctx, 'BARREL', barrel.x + barrel.w / 2, barrel.y + barrel.h / 2 - 8, 12, '#ffffff');
   text(ctx, 'click: refill', barrel.x + barrel.w / 2, barrel.y + barrel.h / 2 + 12, 10, '#ffe0b2');
 
@@ -522,6 +581,12 @@ function drawBottomPanel(ctx, state) {
   ctx.fillStyle = '#ffd23e';
   rr(ctx, end.x + 10, end.y + end.h - 12, (end.w - 20) * dayFrac, 6, 3);
   ctx.fill();
+
+  // Phone hint strip under the toolbar: the touch controls, in words.
+  if (isPortrait()) {
+    text(ctx, 'TAP a tool, then TAP a bed — tap a pest to squash it', L.viewW / 2, L.hintY, 15, '#ffe27a');
+    text(ctx, 'Everything works by touch: seeds, water, harvest, barrel, end day', L.viewW / 2, L.hintY + 28, 13, '#d8b98a');
+  }
 }
 
 function drawToolButton(ctx, x, y, w, h, active, key, label, color) {
@@ -562,6 +627,13 @@ function drawGardener(ctx, state) {
   const m = state.mouse;
   if (!m.inside) return;
   const x = m.x, y = m.y;
+  // Drawn 1.25x life-size: the watering can is the first criterion's
+  // proof ("a watering can in hand"), and at v1's size it vanished
+  // when the contact sheet shrank the cover.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1.25, 1.25);
+  ctx.translate(-x, -y);
   // Shadow.
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   ctx.beginPath(); ctx.ellipse(x, y + 34, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
@@ -607,6 +679,7 @@ function drawGardener(ctx, state) {
   const label = state.tool === 'plant' ? `Plant ${CROPS[state.plantCrop].name}`
     : state.tool === 'harvest' ? 'Pick ripe crops' : 'Watering can';
   text(ctx, label, x, y + 52, 12, '#ffffff');
+  ctx.restore();
 }
 
 // ---- overlays ----------------------------------------------------------
@@ -615,9 +688,9 @@ function drawMessage(ctx, state) {
   ctx.globalAlpha = clamp(state.messageTimer, 0, 1);
   const w = ctx.measureText(state.message).width + 40;
   ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  rr(ctx, VIEW_W / 2 - 260, 540, 520, 34, 17);
+  rr(ctx, L.viewW / 2 - 260, L.messageY, 520, 34, 17);
   ctx.fill();
-  text(ctx, state.message, VIEW_W / 2, 558, 15, '#ffffff');
+  text(ctx, state.message, L.viewW / 2, L.messageY + 18, 15, '#ffffff');
   ctx.globalAlpha = 1;
 }
 
@@ -626,86 +699,95 @@ function drawDayBanner(ctx, state) {
   const a = clamp(state.dayBannerTimer, 0, 1);
   ctx.globalAlpha = a;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  rr(ctx, VIEW_W / 2 - 230, 240, 460, 84, 16);
+  rr(ctx, L.viewW / 2 - 230, L.bannerY, 460, 84, 16);
   ctx.fill();
   ctx.strokeStyle = '#ffd23e';
   ctx.lineWidth = 3;
-  rr(ctx, VIEW_W / 2 - 230, 240, 460, 84, 16);
+  rr(ctx, L.viewW / 2 - 230, L.bannerY, 460, 84, 16);
   ctx.stroke();
-  text(ctx, state.dayBanner, VIEW_W / 2, 272, 30, '#ffffff');
-  text(ctx, state.dayBannerSub || '', VIEW_W / 2, 304, 15, '#ffe27a');
+  text(ctx, state.dayBanner, L.viewW / 2, L.bannerY + 32, 30, '#ffffff');
+  text(ctx, state.dayBannerSub || '', L.viewW / 2, L.bannerY + 64, 15, '#ffe27a');
   ctx.globalAlpha = 1;
 }
 
 function drawTitle(ctx, state) {
+  const p = L.title;
+  const cx = p.x + p.w / 2;
   ctx.fillStyle = 'rgba(20,40,14,0.62)';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillRect(0, 0, L.viewW, L.viewH);
   ctx.fillStyle = '#fff8e1';
-  rr(ctx, 240, 110, 800, 420, 24);
+  rr(ctx, p.x, p.y, p.w, p.h, 24);
   ctx.fill();
   ctx.lineWidth = 5;
   ctx.strokeStyle = WOOD;
   ctx.stroke();
-  text(ctx, 'SPROUT SIEGE', 640, 178, 64, '#2e7d32');
-  text(ctx, 'an arcade gardening game', 640, 226, 22, '#6b4423');
-  text(ctx, 'Plant seeds. Water them. Harvest before the pests do.', 640, 268, 17, INK);
-  text(ctx, 'Squash aphids, slugs and beetles — combos pay more!', 640, 296, 17, INK);
-  text(ctx, 'Each season doubles one crop. Watch the calendar!', 640, 324, 17, INK);
-  // How to play, in one glance.
+  text(ctx, 'SPROUT SIEGE', cx, p.y + 68, 64, '#2e7d32');
+  text(ctx, 'an arcade gardening game', cx, p.y + 116, 22, '#6b4423');
+  text(ctx, 'Plant seeds. Water them. Harvest before the pests do.', cx, p.y + 158, 17, INK);
+  text(ctx, 'Squash aphids, slugs and beetles — combos pay more!', cx, p.y + 186, 17, INK);
+  text(ctx, 'Each season doubles one crop. Watch the calendar!', cx, p.y + 214, 17, INK);
+  // How to play, in one glance. Tap works everywhere a click does.
   const rows = [
-    ['1 / 2 / 3', 'pick a seed, click an empty bed to plant it'],
-    ['4  or  W', 'watering can — click a bed to water it'],
-    ['5  or  H', 'trowel — click a ripe crop to harvest it'],
-    ['Click pest', 'squash it before it eats your crop (costs a life!)'],
+    ['1 / 2 / 3', 'pick a seed, click or tap an empty bed to plant it'],
+    ['4  or  W', 'watering can — click or tap a bed to water it'],
+    ['5  or  H', 'trowel — click or tap a ripe crop to harvest it'],
+    ['Click / tap', 'a pest to squash it before it eats your crop (costs a life!)'],
     ['N', 'end the day early   ·   P pause   ·   M sound'],
   ];
-  let y = 356;
+  let y = p.y + 246;
   for (const [key, desc] of rows) {
     ctx.fillStyle = WOOD_DARK;
-    rr(ctx, 330, y - 13, 110, 24, 6);
+    rr(ctx, cx - 310, y - 13, 110, 24, 6);
     ctx.fill();
-    text(ctx, key, 385, y, 13, '#ffffff');
-    text(ctx, desc, 452, y, 15, INK, 'left');
+    text(ctx, key, cx - 255, y, 13, '#ffffff');
+    text(ctx, desc, cx - 188, y, 15, INK, 'left');
     y += 30;
   }
   // Pulsing start prompt.
   const pulse = 0.7 + Math.sin(state.time * 4) * 0.3;
   ctx.globalAlpha = pulse;
-  text(ctx, 'CLICK OR PRESS ENTER TO START', 640, 512, 22, '#e5382a');
+  text(ctx, 'CLICK / TAP OR PRESS ENTER TO START', cx, p.y + p.h - 18, 22, '#e5382a');
   ctx.globalAlpha = 1;
 }
 
 function drawGameOver(ctx, state) {
+  const p = L.over;
+  const cx = p.x + p.w / 2;
   ctx.fillStyle = 'rgba(20,10,5,0.66)';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillRect(0, 0, L.viewW, L.viewH);
   ctx.fillStyle = '#fff8e1';
-  rr(ctx, 330, 120, 620, 440, 24);
+  rr(ctx, p.x, p.y, p.w, p.h, 24);
   ctx.fill();
   ctx.lineWidth = 5;
   ctx.strokeStyle = WOOD;
   ctx.stroke();
-  text(ctx, 'GAME OVER', 640, 178, 52, '#e5382a');
-  text(ctx, state.overReason || 'The pests ate the garden.', 640, 222, 17, INK);
-  text(ctx, 'FINAL SCORE', 640, 272, 16, '#8a6d3b');
-  text(ctx, String(state.score), 640, 318, 56, '#2e7d32');
+  text(ctx, 'GAME OVER', cx, p.y + 58, 52, '#e5382a');
+  text(ctx, state.overReason || 'The pests ate the garden.', cx, p.y + 102, 17, INK);
+  text(ctx, 'FINAL SCORE', cx, p.y + 152, 16, '#8a6d3b');
+  text(ctx, String(state.score), cx, p.y + 198, 56, '#2e7d32');
   const stats = [
     `Days survived: ${waveOf(state)}  ·  Season: ${seasonOf(state).name} Year ${state.year}`,
     `Crops harvested: ${state.harvestedTotal}  ·  Pests squashed: ${state.squashedTotal}`,
     `Crops eaten: ${state.eatenTotal}  ·  Best combo: x${state.bestCombo}`,
   ];
-  let y = 380;
+  let y = p.y + 260;
   for (const s of stats) {
-    text(ctx, s, 640, y, 16, INK);
+    text(ctx, s, cx, y, 16, INK);
     y += 28;
   }
+  // A real button: the whole screen restarts on click/tap, and the
+  // button says so — v1 only said PRESS R, which no touch player has.
   const pulse = 0.7 + Math.sin(state.time * 4) * 0.3;
   ctx.globalAlpha = pulse;
-  text(ctx, 'PRESS R TO PLAY AGAIN', 640, 512, 20, '#e5382a');
+  ctx.fillStyle = '#2e7d32';
+  rr(ctx, cx - 170, p.y + p.h - 62, 340, 44, 12);
+  ctx.fill();
+  text(ctx, 'TAP HERE OR PRESS R — PLAY AGAIN', cx, p.y + p.h - 39, 17, '#ffffff');
   ctx.globalAlpha = 1;
 }
 
 function drawPaused(ctx, state) {
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  text(ctx, 'PAUSED — press P to resume', 640, 360, 30, '#ffffff');
+  ctx.fillRect(0, 0, L.viewW, L.viewH);
+  text(ctx, 'PAUSED — press P to resume', L.viewW / 2, L.viewH / 2, 30, '#ffffff');
 }

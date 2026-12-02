@@ -1,10 +1,13 @@
 // Sprout Siege — entry point and game loop. One file, one job: own the
 // canvas, wire input to the game, advance time, and draw every frame.
 //
-// ?shot=start|play|cover|end&seed=N stages a fixed scene for screenshots;
-// without it the game starts on the title screen and plays normally.
+// ?shot=start|play|cover|mobile|end&seed=N stages a fixed scene for
+// screenshots; without it the game starts on the title screen and plays
+// normally. ?portrait=1 switches the game to the phone-shaped layout
+// (720x1280) for the mobile shot and for touch play.
 
-import { VIEW_W, VIEW_H, DAY_SECONDS } from './config.js';
+import { DAY_SECONDS } from './config.js';
+import { L, setLayout } from './layout.js';
 import { advanceDay, bedRect, newGame, seasonOf, showMessage } from './state.js';
 import { tickCrops } from './crops.js';
 import { tickPests } from './pests.js';
@@ -14,12 +17,27 @@ import { shotGame } from './shots.js';
 import { clamp } from './rng.js';
 import { sfx } from './audio.js';
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-
 const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
 const seed = Number(params.get('seed') || 20261201);
+
+// Pick the layout before anything else: it fixes the canvas size, the
+// bed grid and every toolbar rect the game reads from here on.
+setLayout(params.get('portrait') === '1');
+
+// The frame around the canvas follows the layout's shape: 16:9 on
+// desktop, 9:16 on a phone, so the game fills a portrait screen
+// instead of a letterboxed strip.
+const wrap = document.getElementById('wrap');
+if (params.get('portrait') === '1') {
+  wrap.style.width = 'min(100vw, 56.25vh)';
+  wrap.style.height = 'min(100vh, 177.78vw)';
+}
+
+const canvas = document.getElementById('game');
+canvas.width = L.viewW;
+canvas.height = L.viewH;
+const ctx = canvas.getContext('2d');
 
 let state = shot ? shotGame(shot, seed) : newGame(seed);
 
@@ -27,6 +45,7 @@ let state = shot ? shotGame(shot, seed) : newGame(seed);
 // through this handle instead of guessing at pixels.
 window.__game = {
   get state() { return state; },
+  get portrait() { return L.viewW < L.viewH; },
   click(x, y) { handleClick(state, x, y); },
   key(k) { handleKey(state, k); },
   bedRect(i) { return bedRect(i); },
@@ -35,12 +54,16 @@ window.__game = {
 function toCanvasCoords(event) {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: (event.clientX - rect.left) * (VIEW_W / rect.width),
-    y: (event.clientY - rect.top) * (VIEW_H / rect.height),
+    x: (event.clientX - rect.left) * (L.viewW / rect.width),
+    y: (event.clientY - rect.top) * (L.viewH / rect.height),
   };
 }
 
-canvas.addEventListener('mousemove', (event) => {
+// Pointer events carry mouse, pen and touch alike, so one handler
+// serves the desktop and the phone: a tap is a click, a finger drag
+// moves the gardener. (v1 listened to mouse events only, so touch
+// relied on the browser synthesising them.)
+canvas.addEventListener('pointermove', (event) => {
   const p = toCanvasCoords(event);
   state.mouse.x = p.x;
   state.mouse.y = p.y;
@@ -48,12 +71,13 @@ canvas.addEventListener('mousemove', (event) => {
   state.hoverBed = state.screen === 'play' ? bedAt(state, p.x, p.y) : -1;
 });
 
-canvas.addEventListener('mouseleave', () => {
+canvas.addEventListener('pointerleave', () => {
   state.mouse.inside = false;
   state.hoverBed = -1;
 });
 
-canvas.addEventListener('mousedown', (event) => {
+canvas.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
   const p = toCanvasCoords(event);
   state.mouseDown = true;
   state.mouse.x = p.x;
@@ -62,7 +86,7 @@ canvas.addEventListener('mousedown', (event) => {
   handleClick(state, p.x, p.y);
 });
 
-window.addEventListener('mouseup', () => {
+window.addEventListener('pointerup', () => {
   state.mouseDown = false;
 });
 
